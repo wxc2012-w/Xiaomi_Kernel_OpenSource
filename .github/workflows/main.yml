@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V38 (Precision Fix)
+name: Chopin 4.19 Kernel Build V39 (Fix Env)
 
 on:
   push:
@@ -21,10 +21,14 @@ jobs:
       run: |
         docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace ubuntu:20.04 bash -c '
           set -e
-          echo "=== 1. 环境准备 ==="
+          echo "=== 1. 环境准备 (补全所有依赖) ==="
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y sudo bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd device-tree-compiler \
-          gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          # 安装基础编译工具 + 交叉编译工具链 + 其他依赖
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential bc bison flex make rsync kmod perl python3 pkg-config \
+            libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd \
+            device-tree-compiler libtool autoconf automake \
+            gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
           mkdir -p /tools/build
           ln -sf "$(which cpio)" /tools/build/cpio
@@ -43,15 +47,13 @@ jobs:
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           echo "=== 3. 精准收集非标准内核头文件路径 ==="
-          # 核心魔法：只找 drivers, sound, net, include 下的自定义目录
-          # 排除掉内核自带的标准目录，大幅减少路径数量，避免 ARG_MAX 溢出
+          # 只找 drivers, sound, net, include 下的自定义目录
           INC=$(find drivers/misc/mediatek drivers/staging/xiaomi sound/soc/mediatek include/linux/soc/mediatek -name "*.h" -type f 2>/dev/null | xargs -n1 dirname | sort -u | sed "s|^|-I$(pwd)/|g" | tr "\n" " ")
           
           echo "=== 4. 开始编译 (终极纯净模式) ==="
           echo "注入的额外路径数量: $(echo $INC | wc -w)"
           
-          # 使用 EXTRA_CFLAGS 注入路径，这是内核编译最正规的环境变量
-          # 同时保留警告压制参数
+          # 使用 EXTRA_CFLAGS 注入路径，同时保留警告压制参数
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
                EXTRA_CFLAGS="$INC -fno-pie -no-pie -Wno-error=unused-result -Wno-unused-result -Wno-error=strict-prototypes -Wno-strict-prototypes" \
                -k -j$(nproc) 2>&1 | tee build.log
@@ -82,7 +84,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V38
+        name: Chopin_Kernel_4.19_V39
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
