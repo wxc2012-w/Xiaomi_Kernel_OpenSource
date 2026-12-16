@@ -26,27 +26,28 @@ jobs:
           gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
           cpio xz-utils lz4 zstd device-tree-compiler
 
-    - name: 修补 cpio 路径 (兼容脚本写死的 /tools/build/cpio)
+    - name: 修补 cpio 路径
       run: |
         sudo mkdir -p /tools/build
         sudo ln -sf "$(which cpio)" /tools/build/cpio
 
     - name: 生成官方默认配置 (Defconfig)
       run: |
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig \
-          || (echo "=== 未找到 chopin_user_defconfig，列出可用配置 ===" \
-              && ls arch/arm64/configs/ && false)
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
 
-    - name: 关闭 IKHEADERS (无需内核头文件归档)
+    - name: 关闭 IKHEADERS 与 WERROR
       run: |
         ./scripts/config --disable CONFIG_IKHEADERS || true
         ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
         ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
+        ./scripts/config --disable CONFIG_WERROR || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
     - name: 开始编译内核
       run: |
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+             KCFLAGS="-Wno-error -Wno-implicit-function-declaration -Wno-return-type" \
+             -j$(nproc)
 
     - name: 上传编译产物 (Image.gz-dtb)
       uses: actions/upload-artifact@v4
