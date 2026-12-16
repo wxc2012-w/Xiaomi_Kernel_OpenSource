@@ -10,11 +10,11 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-    - name: 检出源码 (自动从官方拉取 chopin-r-oss 分支)
+    - name: 强制从官方仓库检出源码
       uses: actions/checkout@v4
       with:
-        repository: MiCode/Xiaomi_Kernel_OpenSource
-        ref: chopin-r-oss
+        repository: 'MiCode/Xiaomi_Kernel_OpenSource'
+        ref: 'chopin-r-oss'
         fetch-depth: 1
 
     - name: 安装官方编译依赖
