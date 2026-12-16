@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V39 (Fix Env)
+name: Chopin 4.19 Kernel Build V40 (Fix 127 Env)
 
 on:
   push:
@@ -21,15 +21,17 @@ jobs:
       run: |
         docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace ubuntu:20.04 bash -c '
           set -e
-          echo "=== 1. 环境准备 (补全所有依赖) ==="
+          echo "=== 1. 环境准备 (终极全家桶) ==="
           apt-get update
-          # 安装基础编译工具 + 交叉编译工具链 + 其他依赖
+          # 安装所有可能用到的依赖，特别是老内核需要的 32 位库和基础工具
           DEBIAN_FRONTEND=noninteractive apt-get install -y \
             build-essential bc bison flex make rsync kmod perl python3 pkg-config \
             libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd \
             device-tree-compiler libtool autoconf automake \
-            gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
-
+            gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            gcc-multilib g++-multilib lib32z1 lib32ncurses5 lib32stdc++6 \
+            curl wget git vim nano htop tree
+            
           mkdir -p /tools/build
           ln -sf "$(which cpio)" /tools/build/cpio
 
@@ -47,7 +49,6 @@ jobs:
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           echo "=== 3. 精准收集非标准内核头文件路径 ==="
-          # 只找 drivers, sound, net, include 下的自定义目录
           INC=$(find drivers/misc/mediatek drivers/staging/xiaomi sound/soc/mediatek include/linux/soc/mediatek -name "*.h" -type f 2>/dev/null | xargs -n1 dirname | sort -u | sed "s|^|-I$(pwd)/|g" | tr "\n" " ")
           
           echo "=== 4. 开始编译 (终极纯净模式) ==="
@@ -84,7 +85,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V39
+        name: Chopin_Kernel_4.19_V40
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
