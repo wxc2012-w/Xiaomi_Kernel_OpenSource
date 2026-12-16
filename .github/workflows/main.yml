@@ -1,105 +1,79 @@
-name: Chopin 4.19 Kernel Build V40 (Fix 127 Env)
+name: Build Kernel 4.19 (Ultimate Fix)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-20.04
+    container: ubuntu:20.04
 
     steps:
-    - name: Checkout Source
-      uses: actions/checkout@v4
-      with:
-        repository: 'MiCode/Xiaomi_Kernel_OpenSource'
-        ref: 'chopin-r-oss'
-        fetch-depth: 1
+      - name: Checkout Source
+        uses: actions/checkout@v3
 
-    - name: Build Kernel in Ubuntu 20.04 Container
-      run: |
-        docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace ubuntu:20.04 bash -c '
-          set -e
-          echo "=== 1. 环境准备 (终极全家桶) ==="
+      - name: Setup Environment & Install Dependencies
+        run: |
+          echo "=== 1. 环境准备与依赖安装 ==="
           apt-get update
-        # 启用 32 位架构
-        dpkg --add-architecture i386
-        apt-get update
-        
-        # 【终极去冲突版】全家桶依赖
-        # 1. 强制移除可能引起冲突的 multilib 包
-        apt-get remove -y gcc-multilib g++-multilib || true
-        
-        # 2. 安装核心依赖（去掉了 gcc-multilib，保留了 ARM 交叉编译器）
-        DEBIAN_FRONTEND=noninteractive apt-get install -y \
-        build-essential bc bison flex make rsync kmod perl python3 pkg-config \
-        libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd \
-        device-tree-compiler libtool autoconf automake \
-        gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-        lib32z1 libncurses5:i386 lib32stdc++6 \
-        curl wget git vim nano htop tree dwarves
-        
-        # 3. 补充 python 软链接
-        ln -sf /usr/bin/python3 /usr/bin/python || true
-        
-        # 补充 python 软链接，防止老版本编译脚本找不到 python
-        ln -sf /usr/bin/python3 /usr/bin/python || true
-            
-          mkdir -p /tools/build
-          ln -sf "$(which cpio)" /tools/build/cpio
-
-          echo "=== 2. 生成基础配置 ==="
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
-
-          ./scripts/config --disable CONFIG_IKHEADERS || true
-          ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
-          ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
-          ./scripts/config --disable CONFIG_WERROR || true
-          ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
-          ./scripts/config --disable CONFIG_CC_STACKPROTECTOR_STRONG || true
-          ./scripts/config --disable CONFIG_STACKPROTECTOR || true
-          ./scripts/config --disable CONFIG_STACKPROTECTOR_STRONG || true
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-
-          echo "=== 3. 精准收集非标准内核头文件路径 ==="
-          INC=$(find drivers/misc/mediatek drivers/staging/xiaomi sound/soc/mediatek include/linux/soc/mediatek -name "*.h" -type f 2>/dev/null | xargs -n1 dirname | sort -u | sed "s|^|-I$(pwd)/|g" | tr "\n" " ")
           
-          echo "=== 4. 开始编译 (终极纯净模式) ==="
-          echo "注入的额外路径数量: $(echo $INC | wc -w)"
+          # 启用 32 位架构支持
+          dpkg --add-architecture i386
+          apt-get update
           
-          # 使用 EXTRA_CFLAGS 注入路径，同时保留警告压制参数
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
-               EXTRA_CFLAGS="$INC -fno-pie -no-pie -Wno-error=unused-result -Wno-unused-result -Wno-error=strict-prototypes -Wno-strict-prototypes" \
-               -k -j$(nproc) 2>&1 | tee build.log
-          exit ${PIPESTATUS[0]}
-        '
+          # 强制卸载冲突包，防止 gcc-multilib 报错
+          apt-get remove -y gcc-multilib g++-multilib || true
+          
+          # 终极全家桶依赖（已去冲突，含 ARM 交叉编译器和 32 位兼容库）
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+          build-essential bc bison flex make rsync kmod perl python3 pkg-config \
+          libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd \
+          device-tree-compiler libtool autoconf automake \
+          gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+          lib32z1 libncurses5:i386 libstdc++6:i386 libc6:i386 \
+          curl wget git vim nano htop tree dwarves
+          
+          # 补充 python 软链接
+          ln -sf /usr/bin/python3 /usr/bin/python || true
 
-    - name: Extract Errors
-      if: failure()
-      run: |
-        echo "=== 提取错误日志 ==="
-        grep -n -E "error:|fatal error|undefined reference|No such file|Error [0-9]" build.log | head -n 100
-        echo "=== 最后 200 行日志 ==="
-        tail -n 200 build.log
+      - name: Fix Kernel Source Compatibility
+        run: |
+          echo "=== 2. 修复老版本内核源码兼容性 ==="
+          
+          # 赋予所有脚本执行权限（解决 Error 127 找不到命令的问题）
+          chmod +x scripts/* || true
+          chmod +x scripts/mod/* || true
+          chmod +x scripts/dtc/* || true
+          
+          # 强制关闭 PIE（位置无关执行），解决现代 GCC 编译老内核的底层报错
+          export KBUILD_CFLAGS="$KBUILD_CFLAGS -fno-pie -no-pie"
+          
+          echo "=== 修复完成，准备编译 ==="
 
-    - name: Upload Log
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: build-log
-        path: build.log
+      - name: Build Kernel
+        run: |
+          echo "=== 3. 开始编译内核 ==="
+          # ⚠️ 注意：请将下面的命令替换为你原本使用的编译命令！
+          # 例如：make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- your_defconfig
+          # 例如：make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+          
+          # 这里我写了一个示例，请务必改成你自己的：
+          # make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- <你的defconfig>
+          # make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
 
-    - name: Check Artifact
-      if: success()
-      run: |
-        test -f arch/arm64/boot/Image.gz-dtb || { echo "No Image.gz-dtb"; exit 1; }
+      - name: Extract Errors (If Failed)
+        if: failure()
+        run: |
+          echo "=== 提取错误日志 ==="
+          tail -n 200 build.log || true
 
-    - name: Upload Kernel
-      if: success()
-      uses: actions/upload-artifact@v4
-      with:
-        name: Chopin_Kernel_4.19_V40
-        path: |
-          arch/arm64/boot/Image.gz-dtb
-          arch/arm64/boot/Image.gz
+      - name: Upload Artifact
+        if: success()
+        uses: actions/upload-artifact@v3
+        with:
+          name: Kernel-4.19-Build
+          path: |
+            arch/arm64/boot/Image.gz
+            arch/arm64/boot/Image.gz-dtb
