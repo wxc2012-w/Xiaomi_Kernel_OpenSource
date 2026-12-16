@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V19
+name: Chopin 4.19 Kernel Build V21
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-20.04  # 【关键】降级到 Ubuntu 20.04，自带 GCC 9 和 OpenSSL 1.1
 
     steps:
     - name: Checkout Source
@@ -17,10 +17,10 @@ jobs:
         ref: 'chopin-r-oss'
         fetch-depth: 1
 
-    - name: Install Dependencies & Cross-Compiler
+    - name: Install Dependencies
       run: |
         sudo apt-get update
-        # 安装 ARM64 交叉编译工具链 (GCC 9) 及其他依赖
+        # Ubuntu 20.04 默认就是 GCC 9，直接安装即可
         sudo apt-get install -y bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd device-tree-compiler \
         gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
@@ -71,11 +71,11 @@ jobs:
         
         echo "=== 修补完成 ==="
 
-    - name: Compile Kernel V19
+    - name: Compile Kernel V21
       run: |
-        # 【关键】使用 EXTRA_CFLAGS 代替 KCFLAGS，并加入 OpenSSL 3.0 和 GCC 12 的豁免选项
+        # 使用 GCC 9 编译，不再需要那些复杂的豁免参数
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
-             EXTRA_CFLAGS="-w -Wno-error=implicit-function-declaration -Wno-deprecated-declarations $INC_FLAGS" \
+             KCFLAGS="$INC_FLAGS" \
              -k -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
@@ -101,7 +101,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V19
+        name: Chopin_Kernel_4.19_V21
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
