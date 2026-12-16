@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-    - name: 强制从官方仓库检出源码
+    - name: 检出官方源码
       uses: actions/checkout@v4
       with:
         repository: 'MiCode/Xiaomi_Kernel_OpenSource'
@@ -35,60 +35,63 @@ jobs:
       run: |
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
 
-    - name: 关闭 IKHEADERS / WERROR
+    - name: 调整配置 (关键: OPTIMIZE_INLINING)
       run: |
         ./scripts/config --disable CONFIG_IKHEADERS || true
         ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
         ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
         ./scripts/config --disable CONFIG_WERROR || true
+        ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+        echo "--- 确认配置 ---"
+        grep -E "CONFIG_OPTIMIZE_INLINING|CONFIG_WERROR" .config || true
 
-    - name: 修补源码 (精准修复)
+    - name: 修补源码与头文件搜索路径
       run: |
-        # 1) strict-prototypes 修复
+        # strict-prototypes
         sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' \
           arch/arm64/kernel/hwconf_manager.c || true
 
-        # 2) clk-mux.h 自动定位并修正
-        CLKMUX_PATH=$(find . -name "clk-mux.h" -type f 2>/dev/null | head -n 1)
-        if [ -n "$CLKMUX_PATH" ]; then
-          REL_PATH=$(realpath --relative-to=drivers/clk/mediatek "$CLKMUX_PATH")
-          echo "找到 clk-mux.h: $CLKMUX_PATH, 相对路径: $REL_PATH"
-          sed -i "s|#include <clk-mux.h>|#include \"$REL_PATH\"|g" \
-            drivers/clk/mediatek/clkdbg-mt6885.c || true
-          sed -i "s|#include \"../clk-mux.h\"|#include \"$REL_PATH\"|g" \
-            drivers/clk/mediatek/clkdbg-mt6885.c || true
-        else
-          echo "⚠️ 未找到 clk-mux.h，禁用 clkdbg-mt6885 编译"
-          sed -i '/clkdbg-mt6885/d' drivers/clk/mediatek/Makefile || true
-        fi
+        # 自动定位缺失头文件，找到就加 -I，找不到就禁用对应驱动
+        INC=""
+        for h in clk-mux.h dt_idle_states.h; do
+          p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "${p:-}" ]; then
+            d=$(dirname "$p")
+            INC="$INC -I$(pwd)/$d"
+            echo "找到 $h -> $d"
+          else
+            echo "未找到 $h"
+          fi
+        done
+        echo "INC_FLAGS=$INC" >> "$GITHUB_ENV"
 
-        # 3) 只修复 keyslock-manager.h 里的 always_inline（不动 compiler-gcc.h！）
-        if [ -f include/linux/keyslock-manager.h ]; then
-          sed -i 's/__always_inline/inline/g' include/linux/keyslock-manager.h || true
-          sed -i 's/always_inline/inline/g' include/linux/keyslock-manager.h || true
+        if ! find . -name dt_idle_states.h -type f 2>/dev/null | grep -q .; then
+          echo "⚠️ 缺少 dt_idle_states.h，禁用 cpuidle-mediatek"
+          sed -i '/cpuidle-mediatek/d' drivers/cpuidle/Makefile || true
         fi
 
         echo "--- 修补结果 ---"
-        grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 3
-        grep -n "clk-mux.h" drivers/clk/mediatek/clkdbg-mt6885.c 2>/dev/null | head -n 3 || echo "clkdbg 已处理"
-        grep -n "inline" include/linux/keyslock-manager.h 2>/dev/null | head -n 3 || echo "keyslock 已处理"
+        grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 3 || true
 
-    - name: 编译内核 V8
+    - name: 编译内核 V9
       run: |
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -Wno-error=inline -Wno-inline -fgnu89-inline" \
-             -j$(nproc) 2>&1 | tee build.log
+             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -Wno-error=inline $INC_FLAGS" \
+             -k -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
     - name: 提取错误信息
       if: failure()
       run: |
         echo "===== 错误行 ====="
-        grep -n -i -E "error|undefined reference|No such file|not found|Killed|fatal" build.log | head -n 80
+        grep -n -E "error:|fatal error|undefined reference|No such file" build.log | head -n 100
         echo ""
-        echo "===== 日志最后 150 行 ====="
-        tail -n 150 build.log
+        echo "===== 失败的目标文件 ====="
+        grep -n -E "^\s*CC|^\s*AR" build.log | tail -n 40
+        echo ""
+        echo "===== 日志最后 120 行 ====="
+        tail -n 120 build.log
 
     - name: 上传完整日志
       if: always()
