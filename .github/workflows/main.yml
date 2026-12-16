@@ -1,4 +1,4 @@
-name: 纯网页端云编译 (Chopin 4.19)
+name: Chopin 4.19 Kernel Build V10
 
 on:
   push:
@@ -10,32 +10,28 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-    - name: 检出官方源码
+    - name: Checkout Source
       uses: actions/checkout@v4
       with:
         repository: 'MiCode/Xiaomi_Kernel_OpenSource'
         ref: 'chopin-r-oss'
         fetch-depth: 1
 
-    - name: 安装编译依赖
+    - name: Install Dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y \
-          bc bison flex make rsync kmod perl python3 pkg-config \
-          libssl-dev libncurses-dev libelf-dev zlib1g-dev \
-          gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-          cpio xz-utils lz4 zstd device-tree-compiler
+        sudo apt-get install -y bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu cpio xz-utils lz4 zstd device-tree-compiler
 
-    - name: 修补 cpio 路径
+    - name: Fix cpio Path
       run: |
         sudo mkdir -p /tools/build
         sudo ln -sf "$(which cpio)" /tools/build/cpio
 
-    - name: 生成 Defconfig
+    - name: Generate Defconfig
       run: |
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
 
-    - name: 调整配置 (关键: OPTIMIZE_INLINING)
+    - name: Adjust Config
       run: |
         ./scripts/config --disable CONFIG_IKHEADERS || true
         ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
@@ -43,74 +39,53 @@ jobs:
         ./scripts/config --disable CONFIG_WERROR || true
         ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-        echo "--- 确认配置 ---"
-        grep -E "CONFIG_OPTIMIZE_INLINING|CONFIG_WERROR" .config || true
 
-    - name: 修补源码与头文件搜索路径
+    - name: Patch Source
       run: |
-        # strict-prototypes
-        sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' \
-          arch/arm64/kernel/hwconf_manager.c || true
-
-        # 自动定位缺失头文件，找到就加 -I，找不到就禁用对应驱动
+        sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' arch/arm64/kernel/hwconf_manager.c || true
+        
         INC=""
         for h in clk-mux.h dt_idle_states.h; do
           p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
           if [ -n "${p:-}" ]; then
             d=$(dirname "$p")
             INC="$INC -I$(pwd)/$d"
-            echo "找到 $h -> $d"
-          else
-            echo "未找到 $h"
           fi
         done
         echo "INC_FLAGS=$INC" >> "$GITHUB_ENV"
-
+        
         if ! find . -name dt_idle_states.h -type f 2>/dev/null | grep -q .; then
-          echo "⚠️ 缺少 dt_idle_states.h，禁用 cpuidle-mediatek"
           sed -i '/cpuidle-mediatek/d' drivers/cpuidle/Makefile || true
         fi
 
-        echo "--- 修补结果 ---"
-        grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 3 || true
-
-    - name: 编译内核 V10
+    - name: Compile Kernel V10
       run: |
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -Wno-error=inline $INC_FLAGS" \
-             -k -j$(nproc) 2>&1 | tee build.log
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -Wno-error=inline $INC_FLAGS" -k -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
-    - name: 提取错误信息
+    - name: Extract Errors
       if: failure()
       run: |
-        echo "===== 错误行 ====="
         grep -n -E "error:|fatal error|undefined reference|No such file" build.log | head -n 100
-        echo ""
-        echo "===== 失败的目标文件 ====="
-        grep -n -E "^\s*CC|^\s*AR" build.log | tail -n 40
-        echo ""
-        echo "===== 日志最后 120 行 ====="
         tail -n 120 build.log
 
-    - name: 上传完整日志
+    - name: Upload Log
       if: always()
       uses: actions/upload-artifact@v4
       with:
         name: build-log
         path: build.log
 
-    - name: 检查产物是否存在
+    - name: Check Artifact
       if: success()
       run: |
-        ls -lh arch/arm64/boot/ || true
-        test -f arch/arm64/boot/Image.gz-dtb || { echo "❌ 未生成 Image.gz-dtb"; exit 1; }
+        test -f arch/arm64/boot/Image.gz-dtb || { echo "No Image.gz-dtb"; exit 1; }
 
-    - name: 上传编译产物
+    - name: Upload Kernel
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_Web
+        name: Chopin_Kernel_4.19_V10
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
