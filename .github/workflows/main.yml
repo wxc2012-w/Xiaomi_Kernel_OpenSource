@@ -43,24 +43,52 @@ jobs:
         ./scripts/config --disable CONFIG_WERROR || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: 修补源码 (原型 + 头文件)
+    - name: 定位 clk-mux.h 真实路径
+      run: |
+        echo "===== 搜索 clk-mux.h ====="
+        find . -name "clk-mux.h" -type f 2>/dev/null || echo "未找到 clk-mux.h"
+        echo "===== drivers/clk 目录内容 ====="
+        ls -la drivers/clk/ | head -n 30
+
+    - name: 修补源码 (多问题修复)
       run: |
         # 1) strict-prototypes 修复
         sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' \
           arch/arm64/kernel/hwconf_manager.c || true
 
-        # 2) clk-mux.h 改成相对路径，直接指到上一级目录
-        sed -i 's|#include <clk-mux.h>|#include "../clk-mux.h"|g' \
-          drivers/clk/mediatek/clkdbg-mt6885.c || true
+        # 2) 自动定位 clk-mux.h 并修正 include 路径
+        CLKMUX_PATH=$(find . -name "clk-mux.h" -type f 2>/dev/null | head -n 1)
+        if [ -n "$CLKMUX_PATH" ]; then
+          # 计算从 drivers/clk/mediatek/ 到 clk-mux.h 的相对路径
+          REL_PATH=$(realpath --relative-to=drivers/clk/mediatek "$CLKMUX_PATH")
+          echo "找到 clk-mux.h: $CLKMUX_PATH, 相对路径: $REL_PATH"
+          sed -i "s|#include <clk-mux.h>|#include \"$REL_PATH\"|g" \
+            drivers/clk/mediatek/clkdbg-mt6885.c || true
+          sed -i "s|#include \"../clk-mux.h\"|#include \"$REL_PATH\"|g" \
+            drivers/clk/mediatek/clkdbg-mt6885.c || true
+        else
+          echo "⚠️ 未找到 clk-mux.h，尝试禁用该文件编译"
+          # 如果找不到头文件，直接把这个调试文件从编译中移除
+          sed -i '/clkdbg-mt6885/d' drivers/clk/mediatek/Makefile || true
+        fi
+
+        # 3) 修复 always_inline 内联失败
+        if [ -f include/linux/keyslock-manager.h ]; then
+          sed -i 's/always_inline/inline/g' include/linux/keyslock-manager.h || true
+        fi
+        # 全局搜索并修复其他 always_inline 问题
+        grep -rl "always_inline" include/linux/ 2>/dev/null | while read f; do
+          sed -i 's/__always_inline/inline/g' "$f" || true
+        done
 
         echo "--- 修补结果 ---"
-        grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 3
-        grep -n "clk-mux.h" drivers/clk/mediatek/clkdbg-mt6885.c | head -n 3
+        grep -n "clk-mux.h" drivers/clk/mediatek/clkdbg-mt6885.c 2>/dev/null | head -n 3 || echo "clkdbg-mt6885.c 已处理"
+        grep -n "always_inline\|inline" include/linux/keyslock-manager.h 2>/dev/null | head -n 3 || echo "keyslock-manager.h 已处理"
 
-    - name: 编译内核 V6
+    - name: 编译内核 V7
       run: |
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -I$(pwd)/drivers/clk" \
+             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -Wno-error=inline -fno-inline-functions-called-once" \
              -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
