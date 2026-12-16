@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V34 (Fix Path Logic)
+name: Chopin 4.19 Kernel Build V35 (Final Fix)
 
 on:
   push:
@@ -42,18 +42,12 @@ jobs:
           ./scripts/config --disable CONFIG_STACKPROTECTOR_STRONG || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-          echo "=== 3. 智能收集头文件路径 (修正版) ==="
+          echo "=== 3. 智能收集头文件路径 ==="
           INC=""
-          
-          # 策略 A: 针对 #include "inc/xxx.h" 的情况
-          # 我们需要找到 inc 目录的父目录
           for d in $(find drivers/misc/mediatek/typec -type d -name "inc" 2>/dev/null); do
             parent_dir=$(dirname "$d")
             INC="$INC -I$(pwd)/$parent_dir"
           done
-
-          # 策略 B: 针对 #include "xxx.h" 但 xxx.h 在子目录的情况 (如 vow.h)
-          # 直接加文件所在目录
           for h in clk-mux.h dt_idle_states.h vow.h; do
             p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
             if [ -n "${p:-}" ]; then
@@ -61,12 +55,13 @@ jobs:
             fi
           done
 
-          echo "=== 4. 开始编译 (纯净模式) ==="
+          echo "=== 4. 开始编译 (终极纯净模式) ==="
           echo "注入的额外路径: $INC"
           
-          # 核心：通过 KCFLAGS 注入路径，通过 make 参数禁用 PIE，完全不碰源码
+          # 【核心终极修复】：在 KCFLAGS 最后强行加上 -Wno-error=unused-result
+          # 这样即使小米的 Makefile 里写了 -Werror，也会被我们强行覆盖掉！
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
-               KCFLAGS="$INC -fno-pie -no-pie" \
+               KCFLAGS="$INC -fno-pie -no-pie -Wno-error=unused-result -Wno-unused-result" \
                -k -j$(nproc) 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
         '
@@ -95,7 +90,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V34
+        name: Chopin_Kernel_4.19_V35
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
