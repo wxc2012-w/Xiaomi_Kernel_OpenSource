@@ -61,7 +61,7 @@ jobs:
           # 例如：小米9是 cepheus，小米10是 umi，红米K30是 picasso
           # 如果你不知道代号，可以去你的源码 arch/arm64/configs/ 目录下看，找以 _user_defconfig 结尾的文件名
           
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- [你的手机代号]_user_defconfig
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-chopin_user_defconfig
           
           # 开始多线程编译
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
