@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V15
+name: Chopin 4.19 Kernel Build V16
 
 on:
   push:
@@ -17,11 +17,12 @@ jobs:
         ref: 'chopin-r-oss'
         fetch-depth: 1
 
-    - name: Install Dependencies & GCC 9
+    - name: Install Dependencies & Cross-Compiler
       run: |
         sudo apt-get update
-        # 安装 GCC 9 和 G++ 9，以及编译内核所需的其他依赖
-        sudo apt-get install -y bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd device-tree-compiler gcc-9 g++-9
+        # 【关键】安装 ARM64 交叉编译工具链 (GCC 9) 及其他依赖
+        sudo apt-get install -y bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd device-tree-compiler \
+        gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
     - name: Fix cpio Path
       run: |
@@ -70,9 +71,9 @@ jobs:
         
         echo "=== 修补完成 ==="
 
-    - name: Compile Kernel V15
+    - name: Compile Kernel V16
       run: |
-        # 【关键】强制使用 GCC 9 编译，并关闭所有警告
+        # 【关键】使用正确的交叉编译器前缀，并关闭警告
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
              KCFLAGS="-w $INC_FLAGS" \
              -k -j$(nproc) 2>&1 | tee build.log
@@ -100,7 +101,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V15
+        name: Chopin_Kernel_4.19_V16
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
