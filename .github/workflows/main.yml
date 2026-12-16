@@ -23,14 +23,21 @@ jobs:
           set -e
           echo "=== 1. 环境准备 (终极全家桶) ==="
           apt-get update
-          # 安装所有可能用到的依赖，特别是老内核需要的 32 位库和基础工具
-          DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            build-essential bc bison flex make rsync kmod perl python3 pkg-config \
-            libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd \
-            device-tree-compiler libtool autoconf automake \
-            gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-            gcc-multilib g++-multilib lib32z1 lib32ncurses5 lib32stdc++6 \
-            curl wget git vim nano htop tree
+        # 启用 32 位架构支持，解决老版本内核依赖问题
+        dpkg --add-architecture i386
+        apt-get update
+        
+        # 终极全家桶依赖（已修复 lib32ncurses5 报错）
+        DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        build-essential bc bison flex make rsync kmod perl python3 pkg-config \
+        libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd \
+        device-tree-compiler libtool autoconf automake \
+        gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+        gcc-multilib g++-multilib lib32z1 libncurses5:i386 lib32stdc++6 \
+        curl wget git vim nano htop tree dwarves
+        
+        # 补充 python 软链接，防止老版本编译脚本找不到 python
+        ln -sf /usr/bin/python3 /usr/bin/python || true
             
           mkdir -p /tools/build
           ln -sf "$(which cpio)" /tools/build/cpio
