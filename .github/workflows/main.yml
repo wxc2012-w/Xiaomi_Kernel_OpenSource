@@ -2,7 +2,7 @@ name: 纯网页端云编译 (Chopin 4.19)
 
 on:
   push:
-    branches: [ chopin-r-oss ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -10,10 +10,11 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-    - name: 检出源码
+    - name: 强制从官方仓库检出源码
       uses: actions/checkout@v4
       with:
-        ref: chopin-r-oss
+        repository: 'MiCode/Xiaomi_Kernel_OpenSource'
+        ref: 'chopin-r-oss'
         fetch-depth: 1
 
     - name: 安装官方编译依赖
