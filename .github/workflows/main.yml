@@ -43,16 +43,24 @@ jobs:
         ./scripts/config --disable CONFIG_WERROR || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: 修补老代码原型 (strict-prototypes)
+    - name: 修补源码 (原型 + 头文件)
       run: |
+        # 1) strict-prototypes 修复
         sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' \
           arch/arm64/kernel/hwconf_manager.c || true
-        grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 5
 
-    - name: 编译内核 V4
+        # 2) clk-mux.h 改成相对路径，直接指到上一级目录
+        sed -i 's|#include <clk-mux.h>|#include "../clk-mux.h"|g' \
+          drivers/clk/mediatek/clkdbg-mt6885.c || true
+
+        echo "--- 修补结果 ---"
+        grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 3
+        grep -n "clk-mux.h" drivers/clk/mediatek/clkdbg-mt6885.c | head -n 3
+
+    - name: 编译内核 V6
       run: |
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes" \
+             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -I$(pwd)/drivers/clk" \
              -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
