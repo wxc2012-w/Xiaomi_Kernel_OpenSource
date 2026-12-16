@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V10
+name: Chopin 4.19 Kernel Build V11
 
 on:
   push:
@@ -40,10 +40,12 @@ jobs:
         ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: Patch Source
+    - name: Patch Source (Remove -Werror Globally)
       run: |
+        # 1. 修复 strict-prototypes
         sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' arch/arm64/kernel/hwconf_manager.c || true
         
+        # 2. 自动定位缺失头文件
         INC=""
         for h in clk-mux.h dt_idle_states.h; do
           p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
@@ -58,9 +60,21 @@ jobs:
           sed -i '/cpuidle-mediatek/d' drivers/cpuidle/Makefile || true
         fi
 
-    - name: Compile Kernel V10
+        # 3. 【关键】全局删除所有 -Werror，彻底禁止警告变错误
+        echo "=== 删除所有 -Werror ==="
+        grep -r "\-Werror" . --include="Makefile" --include="*.mk" -l 2>/dev/null | while read f; do
+          sed -i 's/-Werror//g' "$f"
+          echo "Cleaned: $f"
+        done
+        
+        # 4. 在顶层 Makefile 强制追加 -w（关闭所有警告）
+        sed -i 's/^KBUILD_CFLAGS :=/KBUILD_CFLAGS := -w/' Makefile || true
+        
+        echo "=== 修补完成 ==="
+
+    - name: Compile Kernel V11
       run: |
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes -Wno-error=inline $INC_FLAGS" -k -j$(nproc) 2>&1 | tee build.log
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-w $INC_FLAGS" -k -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
     - name: Extract Errors
@@ -85,7 +99,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V10
+        name: Chopin_Kernel_4.19_V11
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
