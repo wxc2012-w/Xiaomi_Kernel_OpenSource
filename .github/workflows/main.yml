@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V37 (Fix Arg Max)
+name: Chopin 4.19 Kernel Build V38 (Precision Fix)
 
 on:
   push:
@@ -42,16 +42,18 @@ jobs:
           ./scripts/config --disable CONFIG_STACKPROTECTOR_STRONG || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-          echo "=== 3. 生成头文件路径响应文件 (@file) ==="
-          # 核心魔法：找出所有包含 .h 的目录，去重后写入 response.txt
-          # 每行一个 -I 路径，完美绕过系统 ARG_MAX 限制！
-          find . -name "*.h" -type f 2>/dev/null | xargs -n1 dirname | sort -u | sed "s|^|-I$(pwd)/|g" > response.txt
+          echo "=== 3. 精准收集非标准内核头文件路径 ==="
+          # 核心魔法：只找 drivers, sound, net, include 下的自定义目录
+          # 排除掉内核自带的标准目录，大幅减少路径数量，避免 ARG_MAX 溢出
+          INC=$(find drivers/misc/mediatek drivers/staging/xiaomi sound/soc/mediatek include/linux/soc/mediatek -name "*.h" -type f 2>/dev/null | xargs -n1 dirname | sort -u | sed "s|^|-I$(pwd)/|g" | tr "\n" " ")
           
           echo "=== 4. 开始编译 (终极纯净模式) ==="
+          echo "注入的额外路径数量: $(echo $INC | wc -w)"
           
-          # 使用 @response.txt 让编译器自己去读路径，KCFLAGS 瞬间变得极短！
+          # 使用 EXTRA_CFLAGS 注入路径，这是内核编译最正规的环境变量
+          # 同时保留警告压制参数
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
-               KCFLAGS="@response.txt -fno-pie -no-pie -Wno-error=unused-result -Wno-unused-result -Wno-error=strict-prototypes -Wno-strict-prototypes" \
+               EXTRA_CFLAGS="$INC -fno-pie -no-pie -Wno-error=unused-result -Wno-unused-result -Wno-error=strict-prototypes -Wno-strict-prototypes" \
                -k -j$(nproc) 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
         '
@@ -80,7 +82,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V37
+        name: Chopin_Kernel_4.19_V38
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
