@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V17
+name: Chopin 4.19 Kernel Build V19
 
 on:
   push:
@@ -71,11 +71,11 @@ jobs:
         
         echo "=== 修补完成 ==="
 
-    - name: Compile Kernel V17
+    - name: Compile Kernel V19
       run: |
-        # 【关键】使用正确的交叉编译器前缀，并关闭 OpenSSL 3.0 的废弃警告
+        # 【关键】使用 EXTRA_CFLAGS 代替 KCFLAGS，并加入 OpenSSL 3.0 和 GCC 12 的豁免选项
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
-             KCFLAGS="-w -Wno-deprecated-declarations $INC_FLAGS" \
+             EXTRA_CFLAGS="-w -Wno-error=implicit-function-declaration -Wno-deprecated-declarations $INC_FLAGS" \
              -k -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
@@ -101,7 +101,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V17
+        name: Chopin_Kernel_4.19_V19
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
