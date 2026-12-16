@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V27
+name: Chopin 4.19 Kernel Build V28
 
 on:
   push:
@@ -39,17 +39,17 @@ jobs:
           ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
           ./scripts/config --disable CONFIG_WERROR || true
           ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
-          
-          # 【核心修复】暴力禁用不兼容的编译选项
+
+          # 【核心修复 1】禁用与 gcc-9 交叉环境不兼容的栈保护
           ./scripts/config --disable CONFIG_CC_STACKPROTECTOR_STRONG || true
           ./scripts/config --disable CONFIG_STACKPROTECTOR || true
           ./scripts/config --disable CONFIG_STACKPROTECTOR_STRONG || true
-          
+
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           echo "=== 修补源码 ==="
           sed -i "s/static char \*hw_item_dump()/static char *hw_item_dump(void)/g" arch/arm64/kernel/hwconf_manager.c || true
-          
+
           INC=""
           for h in clk-mux.h dt_idle_states.h; do
             p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
@@ -58,32 +58,27 @@ jobs:
               INC="$INC -I$(pwd)/$d"
             fi
           done
-          
+
           if ! find . -name dt_idle_states.h -type f 2>/dev/null | grep -q .; then
             sed -i "/cpuidle-mediatek/d" drivers/cpuidle/Makefile || true
           fi
 
-          find . -name "Makefile" -o -name "*.mk" | while read f; do
-            if grep -q "\-Werror" "$f"; then
-              sed -i "s/-Werror//g" "$f"
-            fi
-          done
+          # 【核心修复 2】降级 -Werror：必须整段替换，绝不能只删 "-Werror" 前缀。
+          # 4.19 的写法是 -Werror-implicit-function-declaration（连字符），
+          # 旧写法 s/-Werror//g 会把它削成 -implicit-function-declaration，gcc 直接报非法选项。
+          find . \( -name Makefile -o -name "*.mk" \) -exec sed -i -E "s/-Werror=([A-Za-z0-9_\/-]+)/-Wno-\1/g; s/-Werror-([A-Za-z0-9_\/-]+)/-Wno-\1/g; s/-Werror\b//g" {} +
 
-          # 【核心修复】暴力修改 Makefile，强制禁用 PIE 和 不兼容的栈保护
-          echo "=== 暴力修改 Makefile 禁用 PIE 和 栈保护 ==="
-          sed -i "s/KBUILD_CFLAGS :=/KBUILD_CFLAGS := -fno-pie -no-pie/g" Makefile
-          sed -i "s/KBUILD_AFLAGS :=/KBUILD_AFLAGS := -fno-pie -no-pie/g" Makefile
-          sed -i "s/KBUILD_CPPFLAGS :=/KBUILD_CPPFLAGS := -fno-pie -no-pie/g" Makefile
-          
-          # 【核心修复】暴力删除 -fimplicit-function-declaration 和 -fstack-protector-strong
-          find . -name "Makefile" -o -name "*.mk" | while read f; do
-            if grep -q "\-fimplicit-function-declaration" "$f"; then
-              sed -i "s/-fimplicit-function-declaration//g" "$f"
-            fi
-            if grep -q "\-fstack-protector-strong" "$f"; then
-              sed -i "s/-fstack-protector-strong//g" "$f"
-            fi
-          done
+          # 【核心修复 3】清理 -fimplicit-function-declaration / -fstack-protector-strong（若存在）
+          find . \( -name Makefile -o -name "*.mk" \) -exec sed -i -e "s/-fimplicit-function-declaration//g" -e "s/-fstack-protector-strong//g" {} +
+
+          # 【核心修复 4】编译前校验：不允许再出现裸写的 -implicit-function-declaration
+          echo "=== 校验编译选项 ==="
+          if grep -n -- "-implicit-function-declaration" Makefile | grep -v -- "-Wno-implicit-function-declaration"; then
+            echo "!!! 仍有非法选项，请检查上面命中的行"
+            exit 1
+          else
+            echo "OK: Makefile 中已无非法 -implicit-function-declaration"
+          fi
 
           echo "=== 开始编译内核 (容器内 GCC 9) ==="
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
@@ -116,7 +111,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V27
+        name: Chopin_Kernel_4.19_V28
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
