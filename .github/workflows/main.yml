@@ -17,25 +17,35 @@ jobs:
         ref: 'chopin-r-oss'
         fetch-depth: 1
 
-    - name: 安装官方编译依赖
+    - name: 安装编译依赖 (含 cpio)
       run: |
         sudo apt-get update
-        sudo apt-get install -y bc bison flex libssl-dev libncurses-dev make gcc-aarch64-linux-gnu
+        sudo apt-get install -y \
+          bc bison flex make rsync kmod perl python3 pkg-config \
+          libssl-dev libncurses-dev libelf-dev zlib1g-dev \
+          gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+          cpio xz-utils lz4 zstd device-tree-compiler
 
-    - name: 设置编译环境变量
+    - name: 修补 cpio 路径 (兼容脚本写死的 /tools/build/cpio)
       run: |
-        echo "ARCH=arm64" >> $GITHUB_ENV
-        echo "CROSS_COMPILE=aarch64-linux-gnu-" >> $GITHUB_ENV
-        echo "CC=clang" >> $GITHUB_ENV
-        echo "CLANG_TRIPLE=aarch64-linux-gnu-" >> $GITHUB_ENV
+        sudo mkdir -p /tools/build
+        sudo ln -sf "$(which cpio)" /tools/build/cpio
+        cpio --version
 
     - name: 生成官方默认配置 (Defconfig)
       run: |
         make chopin_user_defconfig
 
-    - name: 开始编译内核 (官方标准流程)
+    - name: 关闭 IKHEADERS (无需内核头文件归档)
       run: |
-        make -j$(nproc)
+        ./scripts/config --disable CONFIG_IKHEADERS || true
+        ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
+        ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
+        make olddefconfig
+
+    - name: 开始编译内核
+      run: |
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
 
     - name: 上传编译产物 (Image.gz-dtb)
       uses: actions/upload-artifact@v4
@@ -43,4 +53,4 @@ jobs:
         name: Chopin_Kernel_4.19_Web
         path: |
           arch/arm64/boot/Image.gz-dtb
-          out/arch/arm64/boot/Image.gz-dtb
+          arch/arm64/boot/Image.gz
