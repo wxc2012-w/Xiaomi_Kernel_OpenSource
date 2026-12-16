@@ -17,7 +17,7 @@ jobs:
         ref: 'chopin-r-oss'
         fetch-depth: 1
 
-    - name: 安装编译依赖 (含 cpio)
+    - name: 安装编译依赖
       run: |
         sudo apt-get update
         sudo apt-get install -y \
@@ -31,11 +31,11 @@ jobs:
         sudo mkdir -p /tools/build
         sudo ln -sf "$(which cpio)" /tools/build/cpio
 
-    - name: 生成官方默认配置 (Defconfig)
+    - name: 生成 Defconfig
       run: |
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
 
-    - name: 关闭 IKHEADERS 与 WERROR
+    - name: 关闭 IKHEADERS / WERROR
       run: |
         ./scripts/config --disable CONFIG_IKHEADERS || true
         ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
@@ -43,13 +43,33 @@ jobs:
         ./scripts/config --disable CONFIG_WERROR || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: 开始编译内核
+    - name: 编译内核 V2 (串行 -j1)
       run: |
+        set +e
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-             KCFLAGS="-Wno-error -Wno-implicit-function-declaration -Wno-return-type" \
-             -j$(nproc)
+             KCFLAGS="-Wno-error" \
+             -j1 > build.log 2>&1
+        echo "make 退出码: $?"
+        set -e
 
-    - name: 上传编译产物 (Image.gz-dtb)
+    - name: 提取错误信息
+      if: always()
+      run: |
+        echo "===== 错误行 ====="
+        grep -n -i -E "error|undefined reference|No such file|not found|Killed|fatal" build.log | head -n 80
+        echo ""
+        echo "===== 日志最后 150 行 ====="
+        tail -n 150 build.log
+
+    - name: 上传完整日志
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-log
+        path: build.log
+
+    - name: 上传编译产物
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: Chopin_Kernel_4.19_Web
