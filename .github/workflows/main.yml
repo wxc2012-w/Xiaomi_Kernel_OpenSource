@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V25
+name: Chopin 4.19 Kernel Build V26
 
 on:
   push:
@@ -63,11 +63,15 @@ jobs:
             fi
           done
 
+          # 【核心修复】暴力修改 Makefile，强制禁用 PIE
+          echo "=== 暴力修改 Makefile 禁用 PIE ==="
+          sed -i "s/KBUILD_CFLAGS :=/KBUILD_CFLAGS := -fno-pie -no-pie/g" Makefile
+          sed -i "s/KBUILD_AFLAGS :=/KBUILD_AFLAGS := -fno-pie -no-pie/g" Makefile
+          sed -i "s/KBUILD_CPPFLAGS :=/KBUILD_CPPFLAGS := -fno-pie -no-pie/g" Makefile
+
           echo "=== 开始编译内核 (容器内 GCC 9) ==="
-          # 【关键修改】加上 HOSTCFLAGS="-fno-pie" 解决 scripts 编译报错
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
                KCFLAGS="$INC" \
-               HOSTCFLAGS="-fno-pie" \
                -k -j$(nproc) 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
         '
@@ -96,7 +100,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V25
+        name: Chopin_Kernel_4.19_V26
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
