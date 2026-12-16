@@ -43,12 +43,19 @@ jobs:
         ./scripts/config --disable CONFIG_WERROR || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: 编译内核 V2 (串行 -j1)
+    - name: 修补老代码原型 (strict-prototypes)
+      run: |
+        # 把 hw_item_dump() 改成 hw_item_dump(void)
+        sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' \
+          arch/arm64/kernel/hwconf_manager.c || true
+        grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 5
+
+    - name: 编译内核 V3
       run: |
         set +e
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-             KCFLAGS="-Wno-error" \
-             -j1 > build.log 2>&1
+             KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes" \
+             -j$(nproc) > build.log 2>&1
         echo "make 退出码: $?"
         set -e
 
