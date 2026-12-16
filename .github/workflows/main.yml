@@ -26,7 +26,7 @@ jobs:
           # 强制卸载冲突包，防止 gcc-multilib 报错
           apt-get remove -y gcc-multilib g++-multilib || true
           
-          # 终极全家桶依赖（已去冲突，含 ARM 交叉编译器和 32 位兼容库）
+          # 终极全家桶依赖
           DEBIAN_FRONTEND=noninteractive apt-get install -y \
           build-essential bc bison flex make rsync kmod perl python3 pkg-config \
           libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd \
@@ -42,12 +42,12 @@ jobs:
         run: |
           echo "=== 2. 修复老版本内核源码兼容性 ==="
           
-          # 赋予所有脚本执行权限（解决 Error 127 找不到命令的问题）
+          # 赋予所有脚本执行权限
           chmod +x scripts/* || true
           chmod +x scripts/mod/* || true
           chmod +x scripts/dtc/* || true
           
-          # 强制关闭 PIE（位置无关执行），解决现代 GCC 编译老内核的底层报错
+          # 强制关闭 PIE
           export KBUILD_CFLAGS="$KBUILD_CFLAGS -fno-pie -no-pie"
           
           echo "=== 修复完成，准备编译 ==="
@@ -55,13 +55,16 @@ jobs:
       - name: Build Kernel
         run: |
           echo "=== 3. 开始编译内核 ==="
-          # ⚠️ 注意：请将下面的命令替换为你原本使用的编译命令！
-          # 例如：make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- your_defconfig
-          # 例如：make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
           
-          # 这里我写了一个示例，请务必改成你自己的：
-          # make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- <你的defconfig>
-          # make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+          # ⚠️⚠️⚠️ 唯一需要你确认的地方 ⚠️⚠️⚠️
+          # 请把下面这行命令里的 [你的手机代号] 替换成你实际的机型代号
+          # 例如：小米9是 cepheus，小米10是 umi，红米K30是 picasso
+          # 如果你不知道代号，可以去你的源码 arch/arm64/configs/ 目录下看，找以 _user_defconfig 结尾的文件名
+          
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- [你的手机代号]_user_defconfig
+          
+          # 开始多线程编译
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
 
       - name: Extract Errors (If Failed)
         if: failure()
