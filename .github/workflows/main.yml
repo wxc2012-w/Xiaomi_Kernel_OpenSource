@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V33 (Pure & Safe)
+name: Chopin 4.19 Kernel Build V34 (Fix Path Logic)
 
 on:
   push:
@@ -32,7 +32,6 @@ jobs:
           echo "=== 2. 生成基础配置 ==="
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
 
-          # 仅通过官方脚本调整配置，不改源码
           ./scripts/config --disable CONFIG_IKHEADERS || true
           ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
           ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
@@ -43,18 +42,19 @@ jobs:
           ./scripts/config --disable CONFIG_STACKPROTECTOR_STRONG || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-          echo "=== 3. 智能收集头文件路径 (不改源码) ==="
+          echo "=== 3. 智能收集头文件路径 (修正版) ==="
           INC=""
-          # 收集 typec 下的 inc 目录
+          
+          # 策略 A: 针对 #include "inc/xxx.h" 的情况
+          # 我们需要找到 inc 目录的父目录
           for d in $(find drivers/misc/mediatek/typec -type d -name "inc" 2>/dev/null); do
-            INC="$INC -I$(pwd)/$d"
+            parent_dir=$(dirname "$d")
+            INC="$INC -I$(pwd)/$parent_dir"
           done
-          # 收集 vow 下的目录
-          for d in $(find drivers/misc/mediatek/vow -type d 2>/dev/null); do
-            INC="$INC -I$(pwd)/$d"
-          done
-          # 收集特定的缺失头文件目录
-          for h in clk-mux.h dt_idle_states.h tcpci.h vow.h; do
+
+          # 策略 B: 针对 #include "xxx.h" 但 xxx.h 在子目录的情况 (如 vow.h)
+          # 直接加文件所在目录
+          for h in clk-mux.h dt_idle_states.h vow.h; do
             p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
             if [ -n "${p:-}" ]; then
               INC="$INC -I$(pwd)/$(dirname "$p")"
@@ -95,7 +95,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V33
+        name: Chopin_Kernel_4.19_V34
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
