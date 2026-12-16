@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V12
+name: Chopin 4.19 Kernel Build V13
 
 on:
   push:
@@ -40,7 +40,7 @@ jobs:
         ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: Patch Source (Safe Version)
+    - name: Patch Source (Direct Makefile Edit)
       run: |
         # 1. 修复 strict-prototypes
         sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' arch/arm64/kernel/hwconf_manager.c || true
@@ -60,24 +60,20 @@ jobs:
           sed -i '/cpuidle-mediatek/d' drivers/cpuidle/Makefile || true
         fi
 
-        # 3. 【关键】递归删除所有 Makefile 里的 -Werror（保留其他选项）
-        echo "=== 删除所有 -Werror ==="
-        find . -name "Makefile" -o -name "*.mk" | while read f; do
-          if grep -q "\-Werror" "$f"; then
-            sed -i 's/-Werror//g' "$f"
-            echo "Cleaned: $f"
-          fi
-        done
+        # 3. 【关键】直接修改顶层 Makefile，彻底禁用 -Werror
+        echo "=== 修改顶层 Makefile ==="
+        # 找到 KBUILD_CFLAGS 的定义行，在后面追加 -fpermissive 并删除 -Werror
+        sed -i 's/KBUILD_CFLAGS :=/KBUILD_CFLAGS := -fpermissive -Wno-error/g' Makefile
+        # 再次确保没有残留的 -Werror
+        sed -i 's/-Werror//g' Makefile
         
         echo "=== 修补完成 ==="
 
-    - name: Compile Kernel V12
+    - name: Compile Kernel V13
       run: |
-        # 【关键】用 KCFLAGS 追加参数，绝不覆盖原有选项
-        # -w: 关闭所有警告
-        # -Wno-error=implicit-function-declaration: 显式禁止该警告变错误
+        # 不再使用 KCFLAGS 传复杂参数，只传头文件路径
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-             KCFLAGS="-w -Wno-error=implicit-function-declaration $INC_FLAGS" \
+             KCFLAGS="$INC_FLAGS" \
              -k -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
@@ -103,7 +99,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V12
+        name: Chopin_Kernel_4.19_V13
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
