@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V23
+name: Chopin 4.19 Kernel Build V25
 
 on:
   push:
@@ -23,7 +23,6 @@ jobs:
           set -e
           echo "=== 进入 Ubuntu 20.04 容器，开始配置环境 ==="
           apt-get update
-          # 【关键修改】加上 DEBIAN_FRONTEND=noninteractive 防止卡在时区选择
           DEBIAN_FRONTEND=noninteractive apt-get install -y sudo bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd device-tree-compiler \
           gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
@@ -65,8 +64,10 @@ jobs:
           done
 
           echo "=== 开始编译内核 (容器内 GCC 9) ==="
+          # 【关键修改】加上 HOSTCFLAGS="-fno-pie" 解决 scripts 编译报错
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
                KCFLAGS="$INC" \
+               HOSTCFLAGS="-fno-pie" \
                -k -j$(nproc) 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
         '
@@ -74,8 +75,10 @@ jobs:
     - name: Extract Errors
       if: failure()
       run: |
-        grep -n -E "error:|fatal error|undefined reference|No such file" build.log | head -n 100
-        tail -n 120 build.log
+        echo "=== 提取错误日志 ==="
+        grep -n -E "error:|fatal error|undefined reference|No such file|Error [0-9]" build.log | head -n 100
+        echo "=== 最后 200 行日志 ==="
+        tail -n 200 build.log
 
     - name: Upload Log
       if: always()
@@ -93,7 +96,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V23
+        name: Chopin_Kernel_4.19_V25
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
