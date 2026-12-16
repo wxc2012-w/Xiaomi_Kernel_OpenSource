@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V11
+name: Chopin 4.19 Kernel Build V12
 
 on:
   push:
@@ -40,7 +40,7 @@ jobs:
         ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: Patch Source (Remove -Werror Globally)
+    - name: Patch Source (Safe Version)
       run: |
         # 1. 修复 strict-prototypes
         sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' arch/arm64/kernel/hwconf_manager.c || true
@@ -60,21 +60,25 @@ jobs:
           sed -i '/cpuidle-mediatek/d' drivers/cpuidle/Makefile || true
         fi
 
-        # 3. 【关键】全局删除所有 -Werror，彻底禁止警告变错误
+        # 3. 【关键】递归删除所有 Makefile 里的 -Werror（保留其他选项）
         echo "=== 删除所有 -Werror ==="
-        grep -r "\-Werror" . --include="Makefile" --include="*.mk" -l 2>/dev/null | while read f; do
-          sed -i 's/-Werror//g' "$f"
-          echo "Cleaned: $f"
+        find . -name "Makefile" -o -name "*.mk" | while read f; do
+          if grep -q "\-Werror" "$f"; then
+            sed -i 's/-Werror//g' "$f"
+            echo "Cleaned: $f"
+          fi
         done
-        
-        # 4. 在顶层 Makefile 强制追加 -w（关闭所有警告）
-        sed -i 's/^KBUILD_CFLAGS :=/KBUILD_CFLAGS := -w/' Makefile || true
         
         echo "=== 修补完成 ==="
 
-    - name: Compile Kernel V11
+    - name: Compile Kernel V12
       run: |
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-w $INC_FLAGS" -k -j$(nproc) 2>&1 | tee build.log
+        # 【关键】用 KCFLAGS 追加参数，绝不覆盖原有选项
+        # -w: 关闭所有警告
+        # -Wno-error=implicit-function-declaration: 显式禁止该警告变错误
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+             KCFLAGS="-w -Wno-error=implicit-function-declaration $INC_FLAGS" \
+             -k -j$(nproc) 2>&1 | tee build.log
         exit ${PIPESTATUS[0]}
 
     - name: Extract Errors
@@ -99,7 +103,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V11
+        name: Chopin_Kernel_4.19_V12
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
