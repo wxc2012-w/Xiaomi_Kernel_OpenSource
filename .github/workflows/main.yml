@@ -45,22 +45,19 @@ jobs:
 
     - name: 修补老代码原型 (strict-prototypes)
       run: |
-        # 把 hw_item_dump() 改成 hw_item_dump(void)
         sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' \
           arch/arm64/kernel/hwconf_manager.c || true
         grep -n "hw_item_dump" arch/arm64/kernel/hwconf_manager.c | head -n 5
 
-    - name: 编译内核 V3
+    - name: 编译内核 V4
       run: |
-        set +e
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
              KCFLAGS="-Wno-error -Wno-error=strict-prototypes -Wno-strict-prototypes" \
-             -j$(nproc) > build.log 2>&1
-        echo "make 退出码: $?"
-        set -e
+             -j$(nproc) 2>&1 | tee build.log
+        exit ${PIPESTATUS[0]}
 
     - name: 提取错误信息
-      if: always()
+      if: failure()
       run: |
         echo "===== 错误行 ====="
         grep -n -i -E "error|undefined reference|No such file|not found|Killed|fatal" build.log | head -n 80
@@ -74,6 +71,12 @@ jobs:
       with:
         name: build-log
         path: build.log
+
+    - name: 检查产物是否存在
+      if: success()
+      run: |
+        ls -lh arch/arm64/boot/ || true
+        test -f arch/arm64/boot/Image.gz-dtb || { echo "❌ 未生成 Image.gz-dtb"; exit 1; }
 
     - name: 上传编译产物
       if: success()
