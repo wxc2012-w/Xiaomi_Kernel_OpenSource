@@ -30,18 +30,19 @@ jobs:
       run: |
         sudo mkdir -p /tools/build
         sudo ln -sf "$(which cpio)" /tools/build/cpio
-        cpio --version
 
     - name: 生成官方默认配置 (Defconfig)
       run: |
-        make chopin_user_defconfig
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig \
+          || (echo "=== 未找到 chopin_user_defconfig，列出可用配置 ===" \
+              && ls arch/arm64/configs/ && false)
 
     - name: 关闭 IKHEADERS (无需内核头文件归档)
       run: |
         ./scripts/config --disable CONFIG_IKHEADERS || true
         ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
         ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
-        make olddefconfig
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
     - name: 开始编译内核
       run: |
