@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V26
+name: Chopin 4.19 Kernel Build V27
 
 on:
   push:
@@ -39,6 +39,12 @@ jobs:
           ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
           ./scripts/config --disable CONFIG_WERROR || true
           ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
+          
+          # 【核心修复】暴力禁用不兼容的编译选项
+          ./scripts/config --disable CONFIG_CC_STACKPROTECTOR_STRONG || true
+          ./scripts/config --disable CONFIG_STACKPROTECTOR || true
+          ./scripts/config --disable CONFIG_STACKPROTECTOR_STRONG || true
+          
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           echo "=== 修补源码 ==="
@@ -63,11 +69,21 @@ jobs:
             fi
           done
 
-          # 【核心修复】暴力修改 Makefile，强制禁用 PIE
-          echo "=== 暴力修改 Makefile 禁用 PIE ==="
+          # 【核心修复】暴力修改 Makefile，强制禁用 PIE 和 不兼容的栈保护
+          echo "=== 暴力修改 Makefile 禁用 PIE 和 栈保护 ==="
           sed -i "s/KBUILD_CFLAGS :=/KBUILD_CFLAGS := -fno-pie -no-pie/g" Makefile
           sed -i "s/KBUILD_AFLAGS :=/KBUILD_AFLAGS := -fno-pie -no-pie/g" Makefile
           sed -i "s/KBUILD_CPPFLAGS :=/KBUILD_CPPFLAGS := -fno-pie -no-pie/g" Makefile
+          
+          # 【核心修复】暴力删除 -fimplicit-function-declaration 和 -fstack-protector-strong
+          find . -name "Makefile" -o -name "*.mk" | while read f; do
+            if grep -q "\-fimplicit-function-declaration" "$f"; then
+              sed -i "s/-fimplicit-function-declaration//g" "$f"
+            fi
+            if grep -q "\-fstack-protector-strong" "$f"; then
+              sed -i "s/-fstack-protector-strong//g" "$f"
+            fi
+          done
 
           echo "=== 开始编译内核 (容器内 GCC 9) ==="
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
@@ -100,7 +116,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V26
+        name: Chopin_Kernel_4.19_V27
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
