@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V36 (Ultimate Pure)
+name: Chopin 4.19 Kernel Build V37 (Fix Arg Max)
 
 on:
   push:
@@ -42,15 +42,16 @@ jobs:
           ./scripts/config --disable CONFIG_STACKPROTECTOR_STRONG || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-          echo "=== 3. 无死角收集所有头文件路径 (地毯式扫描) ==="
-          # 核心魔法：找出源码树中所有包含 .h 文件的目录，去重后全部加到 INC 变量中
-          # 这样无论小米把头文件藏得多深，编译器都能一眼看到！
-          INC=$(find . -name "*.h" -type f 2>/dev/null | xargs -n1 dirname | sort -u | sed "s|^|-I$(pwd)/|g" | tr "\n" " ")
+          echo "=== 3. 生成头文件路径响应文件 (@file) ==="
+          # 核心魔法：找出所有包含 .h 的目录，去重后写入 response.txt
+          # 每行一个 -I 路径，完美绕过系统 ARG_MAX 限制！
+          find . -name "*.h" -type f 2>/dev/null | xargs -n1 dirname | sort -u | sed "s|^|-I$(pwd)/|g" > response.txt
           
           echo "=== 4. 开始编译 (终极纯净模式) ==="
-          # 注入所有路径，并强行压制 strict-prototypes 和 unused-result 警告
+          
+          # 使用 @response.txt 让编译器自己去读路径，KCFLAGS 瞬间变得极短！
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
-               KCFLAGS="$INC -fno-pie -no-pie -Wno-error=unused-result -Wno-unused-result -Wno-error=strict-prototypes -Wno-strict-prototypes" \
+               KCFLAGS="@response.txt -fno-pie -no-pie -Wno-error=unused-result -Wno-unused-result -Wno-error=strict-prototypes -Wno-strict-prototypes" \
                -k -j$(nproc) 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
         '
@@ -79,7 +80,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V36
+        name: Chopin_Kernel_4.19_V37
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
