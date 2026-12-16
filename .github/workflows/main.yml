@@ -1,4 +1,4 @@
-name: Chopin 4.19 Kernel Build V21
+name: Chopin 4.19 Kernel Build V22
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-20.04  # 【关键】降级到 Ubuntu 20.04，自带 GCC 9 和 OpenSSL 1.1
+    runs-on: ubuntu-22.04  # 【关键】改回秒开的 22.04
 
     steps:
     - name: Checkout Source
@@ -17,67 +17,59 @@ jobs:
         ref: 'chopin-r-oss'
         fetch-depth: 1
 
-    - name: Install Dependencies
+    # 【核心魔法】在 22.04 宿主机里，启动一个 20.04 的 Docker 容器来跑编译
+    - name: Build Kernel in Ubuntu 20.04 Container
       run: |
-        sudo apt-get update
-        # Ubuntu 20.04 默认就是 GCC 9，直接安装即可
-        sudo apt-get install -y bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd device-tree-compiler \
-        gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
+        docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace ubuntu:20.04 bash -c '
+          set -e
+          echo "=== 进入 Ubuntu 20.04 容器，开始配置环境 ==="
+          apt-get update
+          apt-get install -y sudo bc bison flex make rsync kmod perl python3 pkg-config libssl-dev libncurses-dev libelf-dev zlib1g-dev cpio xz-utils lz4 zstd device-tree-compiler \
+          gcc-9-aarch64-linux-gnu g++-9-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-    - name: Fix cpio Path
-      run: |
-        sudo mkdir -p /tools/build
-        sudo ln -sf "$(which cpio)" /tools/build/cpio
+          echo "=== 修复 cpio 路径 ==="
+          mkdir -p /tools/build
+          ln -sf "$(which cpio)" /tools/build/cpio
 
-    - name: Generate Defconfig
-      run: |
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
+          echo "=== 生成 Defconfig ==="
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- chopin_user_defconfig
 
-    - name: Adjust Config
-      run: |
-        ./scripts/config --disable CONFIG_IKHEADERS || true
-        ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
-        ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
-        ./scripts/config --disable CONFIG_WERROR || true
-        ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          echo "=== 调整 Config ==="
+          ./scripts/config --disable CONFIG_IKHEADERS || true
+          ./scripts/config --disable CONFIG_IKHEADERS_PROC || true
+          ./scripts/config --disable CONFIG_IKHEADERS_COMPRESS || true
+          ./scripts/config --disable CONFIG_WERROR || true
+          ./scripts/config --enable CONFIG_OPTIMIZE_INLINING || true
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-    - name: Patch Source (Final Fix)
-      run: |
-        # 1. 修复 strict-prototypes
-        sed -i 's/static char \*hw_item_dump()/static char *hw_item_dump(void)/g' arch/arm64/kernel/hwconf_manager.c || true
-        
-        # 2. 自动定位缺失头文件
-        INC=""
-        for h in clk-mux.h dt_idle_states.h; do
-          p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
-          if [ -n "${p:-}" ]; then
-            d=$(dirname "$p")
-            INC="$INC -I$(pwd)/$d"
+          echo "=== 修补源码 ==="
+          sed -i "s/static char \*hw_item_dump()/static char *hw_item_dump(void)/g" arch/arm64/kernel/hwconf_manager.c || true
+          
+          INC=""
+          for h in clk-mux.h dt_idle_states.h; do
+            p=$(find . -name "$h" -type f 2>/dev/null | head -n 1 || true)
+            if [ -n "${p:-}" ]; then
+              d=$(dirname "$p")
+              INC="$INC -I$(pwd)/$d"
+            fi
+          done
+          
+          if ! find . -name dt_idle_states.h -type f 2>/dev/null | grep -q .; then
+            sed -i "/cpuidle-mediatek/d" drivers/cpuidle/Makefile || true
           fi
-        done
-        echo "INC_FLAGS=$INC" >> "$GITHUB_ENV"
-        
-        if ! find . -name dt_idle_states.h -type f 2>/dev/null | grep -q .; then
-          sed -i '/cpuidle-mediatek/d' drivers/cpuidle/Makefile || true
-        fi
 
-        # 3. 递归删除所有 Makefile 里的 -Werror
-        find . -name "Makefile" -o -name "*.mk" | while read f; do
-          if grep -q "\-Werror" "$f"; then
-            sed -i 's/-Werror//g' "$f"
-          fi
-        done
-        
-        echo "=== 修补完成 ==="
+          find . -name "Makefile" -o -name "*.mk" | while read f; do
+            if grep -q "\-Werror" "$f"; then
+              sed -i "s/-Werror//g" "$f"
+            fi
+          done
 
-    - name: Compile Kernel V21
-      run: |
-        # 使用 GCC 9 编译，不再需要那些复杂的豁免参数
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
-             KCFLAGS="$INC_FLAGS" \
-             -k -j$(nproc) 2>&1 | tee build.log
-        exit ${PIPESTATUS[0]}
+          echo "=== 开始编译内核 (容器内 GCC 9) ==="
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-9 \
+               KCFLAGS="$INC" \
+               -k -j$(nproc) 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+        '
 
     - name: Extract Errors
       if: failure()
@@ -101,7 +93,7 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Chopin_Kernel_4.19_V21
+        name: Chopin_Kernel_4.19_V22
         path: |
           arch/arm64/boot/Image.gz-dtb
           arch/arm64/boot/Image.gz
